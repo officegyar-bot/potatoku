@@ -29,20 +29,41 @@ jobs:
           net user Administrator P@ssword1234! /add
           net localgroup Administrators Administrator /add
 
-      - name: Jalankan Tunnel TCP
+      - name: Jalankan Tunnel Ngrok & Tampilkan Alamat
+        shell: powershell
         run: |
-          Start-Process powershell -ArgumentList "-NoExit", "-Command", ".\ngrok.exe tcp 3389 --region ap"
-          Start-Sleep -Seconds 10
+          # Jalankan ngrok di background via service / process
+          Start-Process -FilePath ".\ngrok.exe" -ArgumentList "tcp 3389 --log=stdout" -WindowStyle Hidden
+          
+          # Tunggu hingga API port 4040 benar-benar siap
+          $maxRetries = 10
+          $retryCount = 0
+          $endpoint = $null
 
-      - name: Tampilkan Alamat Koneksi
-        run: |
-          $tunnel = Invoke-RestMethod -Uri "http://localhost:4040/api/tunnels"
-          $endpoint = $tunnel.tunnels[0].public_url -replace "tcp://", ""
-          Write-Output "=========================================="
-          Write-Output "RDP Endpoint : $endpoint"
-          Write-Output "Username     : Administrator"
-          Write-Output "Password     : P@ssword1234!"
-          Write-Output "=========================================="
+          while ($retryCount -lt $maxRetries) {
+              Start-Sleep -Seconds 3
+              try {
+                  $tunnel = Invoke-RestMethod -Uri "http://127.0.0.1:4040/api/tunnels" -ErrorAction Stop
+                  if ($tunnel.tunnels.Count -gt 0) {
+                      $endpoint = $tunnel.tunnels[0].public_url -replace "tcp://", ""
+                      break
+                  }
+              } catch {
+                  Write-Host "Menunggu ngrok API siap... (percobaan $($retryCount + 1))"
+              }
+              $retryCount++
+          }
+
+          if (-not $endpoint) {
+              Write-Error "Ngrok gagal membuat tunnel. Pastikan secret NGROK_AUTH_TOKEN sudah benar."
+              exit 1
+          }
+
+          Write-Host "=========================================="
+          Write-Host "RDP Endpoint : $endpoint"
+          Write-Host "Username     : Administrator"
+          Write-Host "Password     : P@ssword1234!"
+          Write-Host "=========================================="
 
       - name: Jaga Runner Tetap Aktif
         run: |
