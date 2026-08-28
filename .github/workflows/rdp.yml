@@ -1,0 +1,49 @@
+name: Windows RDP
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 360
+
+    steps:
+      - name: Download & Setup Ngrok
+        run: |
+          Invoke-WebRequest -Uri "https://bin.equinox.io/c/bNyj1mQVY4c/ngrok-v3-stable-windows-amd64.zip" -OutFile "ngrok.zip"
+          Expand-Archive -Path "ngrok.zip" -DestinationPath "."
+
+      - name: Autentikasi Ngrok
+        run: |
+          .\ngrok.exe config add-authtoken ${{ secrets.NGROK_AUTH_TOKEN }}
+
+      - name: Aktifkan Remote Desktop
+        run: |
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -name "fDenyTSConnections" -Value 0
+          Enable-NetFirewallRule -DisplayGroup "Remote Desktop"
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -name "UserAuthentication" -Value 1
+
+      - name: Buat User RDP
+        run: |
+          net user Administrator P@ssword1234! /add
+          net localgroup Administrators Administrator /add
+
+      - name: Jalankan Tunnel TCP
+        run: |
+          Start-Process powershell -ArgumentList "-NoExit", "-Command", ".\ngrok.exe tcp 3389 --region ap"
+          Start-Sleep -Seconds 10
+
+      - name: Tampilkan Alamat Koneksi
+        run: |
+          $tunnel = Invoke-RestMethod -Uri "http://localhost:4040/api/tunnels"
+          $endpoint = $tunnel.tunnels[0].public_url -replace "tcp://", ""
+          Write-Output "=========================================="
+          Write-Output "RDP Endpoint : $endpoint"
+          Write-Output "Username     : Administrator"
+          Write-Output "Password     : P@ssword1234!"
+          Write-Output "=========================================="
+
+      - name: Jaga Runner Tetap Aktif
+        run: |
+          Start-Sleep -Seconds 21600
